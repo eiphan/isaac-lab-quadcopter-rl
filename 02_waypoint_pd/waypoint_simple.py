@@ -92,7 +92,10 @@ class WaypointQuadcopter:
         UsdPhysics.RigidBodyAPI.Apply(quad_prim)
         UsdPhysics.CollisionAPI.Apply(cube.GetPrim())
         UsdPhysics.MassAPI.Apply(quad_prim).GetMassAttr().Set(self.mass)
-        
+
+        # Apply force API during setup (not at runtime — avoids silent C++ crash)
+        PhysxSchema.PhysxForceAPI.Apply(quad_prim)
+
         # Create RigidPrim
         self.quad = RigidPrim(prim_path=quad_path, name="quadcopter")
     
@@ -180,22 +183,10 @@ class WaypointQuadcopter:
         # Compute control
         force = self.compute_control(position, velocity)
         
-        # Apply force directly using USD/PhysX
+        # Apply force via PhysX (API was registered during setup)
         from omni.isaac.core.utils.prims import get_prim_at_path
-        from pxr import PhysxSchema
-        
         prim = get_prim_at_path(self.quad.prim_path)
-        
-        # Use PhysX force API
-        if not prim.HasAPI(PhysxSchema.PhysxForceAPI):
-            PhysxSchema.PhysxForceAPI.Apply(prim)
-        
         force_api = PhysxSchema.PhysxForceAPI(prim)
-
-        #force_api.GetForceEnabledAttr().Set(True)
-        #force_api.GetForceAttr().Set(Gf.Vec3f(0.0, 0.0, float(thrust)))
-        #force_api.GetWorldFrameEnabledAttr().Set(True)
-        
         force_api.GetForceEnabledAttr().Set(True)
         force_api.GetForceAttr().Set(Gf.Vec3f(float(force[0]), float(force[1]), float(force[2])))
         force_api.GetWorldFrameEnabledAttr().Set(True)
@@ -209,13 +200,18 @@ def main():
     
     print("\n🌍 Creating simulation world...")
     
-    # Define waypoints (same as Isaac Lab version planned)
+    # Define waypoints — figure-8 pattern
+    # Parametric: x = 2·sin(t), y = sin(2t), z = 1.5
+    # Sampled at t = 0, π/4, π/2, 3π/4, π, 5π/4, 3π/2, 7π/4
     waypoints = [
-        [0.0, 0.0, 1.5],    # Start
-        [2.0, 0.0, 1.5],    # Right
-        [2.0, 2.0, 2.0],    # Forward + Up
-        [0.0, 2.0, 2.0],    # Left
-        [0.0, 0.0, 1.5],    # Back to start
+        [ 0.0,  0.0, 1.5],   # t=0      centre (crossing point)
+        [ 1.4,  1.0, 1.5],   # t=π/4    upper-right
+        [ 2.0,  0.0, 1.5],   # t=π/2    right tip
+        [ 1.4, -1.0, 1.5],   # t=3π/4   lower-right
+        [ 0.0,  0.0, 1.5],   # t=π      centre (crossing point)
+        [-1.4,  1.0, 1.5],   # t=5π/4   upper-left
+        [-2.0,  0.0, 1.5],   # t=3π/2   left tip
+        [-1.4, -1.0, 1.5],   # t=7π/4   lower-left
     ]
     
     # Create quadcopter
@@ -232,7 +228,7 @@ def main():
     
     # Simulation loop
     step_count = 0
-    
+
     while simulation_app.is_running():
         # Step world
         world.step(render=True)
